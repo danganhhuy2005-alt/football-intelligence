@@ -1,3 +1,4 @@
+import {validMatch,saveCloud} from './lib/cloud.js';
 const BASE='https://generativelanguage.googleapis.com/v1beta/models/';
 // Allowlist based on the free-tier text models shown in the owner's dashboard.
 const allowed=['gemini-3.1-flash-lite','gemini-3.5-flash-lite','gemini-3.6-flash','gemini-3.8-flash'];
@@ -17,7 +18,7 @@ export default async function handler(req,res){
   try{
    const r=await fetch(BASE+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents:[{parts:[{text:input}]}],generationConfig:{temperature:0.2,maxOutputTokens:1800}}),signal:AbortSignal.timeout(Math.min(remaining,7000))});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){const answer=d.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('\n').trim();if(answer)return res.json({text:answer,model,usage:d.usageMetadata??null,attempts});return res.status(422).json({error:'AI không trả về nội dung phân tích'});}
+   if(r.ok){const answer=d.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('\n').trim();if(answer){const result={text:answer,model,usage:d.usageMetadata??null,time:Date.now()};let cloudSaved=false;const league=req.body?.data?.league,id=req.body?.id;if(validMatch(league,id)){try{await saveCloud(league,id,result);cloudSaved=true}catch{}}return res.json({...result,cloudSaved,attempts});}return res.status(422).json({error:'AI không trả về nội dung phân tích'});}
    attempts.push({model,status:r.status});
    if(r.status===429){quota=true;const delay=d.error?.details?.find(x=>x['@type']?.endsWith('RetryInfo'))?.retryDelay;const seconds=Math.max(1,Math.ceil(parseFloat(delay)||Number(r.headers.get('retry-after'))||60));cooldown.set(model,Date.now()+seconds*1000);continue;}
    if([404,500,502,503,504].includes(r.status)){cooldown.set(model,Date.now()+(r.status===404?300000:30000));continue;}
